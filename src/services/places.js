@@ -21,9 +21,9 @@ export function buildTextQuery({ pastedUrl, category, city, state, country, keyw
   if (pastedUrl && pastedUrl.trim()) { const q = extractQuery(pastedUrl); if (!q) throw new PlacesError(400, 'Could not find a search in that link. Paste a Google Search or Google Maps link, or clear the box.'); return q; }
   const where = [city, state].filter(Boolean).join(', ') || country || ''; const q = clean(`${category || ''} ${where ? 'in ' + where : ''} ${keywords || ''}`); if (!q) throw new PlacesError(400, 'Enter a category and location, or paste a search link.'); return q;
 }
-export async function searchPlaces({ apiKey, textQuery, maxResults = 20, region, fetchFn = fetch }) {
+export async function searchPlaces({ apiKey, textQuery, maxResults = 20, region, fetchFn = fetch, maxPages = 3 }) {
   const out = []; let pageToken, requests = 0;
-  while (out.length < maxResults && requests < 3) {
+  while (out.length < maxResults && requests < Math.min(3, maxPages)) {
     const res = await fetchFn(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': MASK }, body: JSON.stringify({ textQuery, pageSize: Math.min(20, maxResults - out.length), ...(region && { regionCode: region }), ...(pageToken && { pageToken }) }) });
     requests++; if (!res.ok) { const e = await res.json().catch(() => ({})); throw new PlacesError(res.status, e?.error?.message || `Google returned ${res.status}`); }
     const data = await res.json(); out.push(...(data.places || [])); pageToken = data.nextPageToken; if (!pageToken) break;
