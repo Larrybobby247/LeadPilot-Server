@@ -40,6 +40,7 @@ const leadSchema = new Schema({
   whatsappNumber: String, whatsappVerified: { type: Boolean, default: false }, contactPerson: String, notes: [{ text: String, by: { type: oid, ref: 'User' }, at: { type: Date, default: Date.now } }],
   verification: { type: String, enum: ['verified', 'unverified', 'requires_review'], default: 'unverified' }, completeness: Number, completenessBand: String,
   importJob: { type: oid, ref: 'ImportJob' }, archived: { type: Boolean, default: false }, followUpsPaused: { type: Boolean, default: false },
+  sentState: { type: String, enum: ['sent', 'not_sent'] }, sentStateAt: Date, // the saved answer to "did you send it?"; only changes when the user changes it
   discoveredAt: { type: Date, default: Date.now }, lastContactedAt: Date, nextFollowUpAt: Date,
   contactedAt: Date, respondedAt: Date, interestedAt: Date, demoRequestedAt: Date, demoSentAt: Date, negotiatingAt: Date, convertedAt: Date,
 }, opts);
@@ -107,7 +108,7 @@ export const Setting = model('Setting', new Schema({
   collisionPolicy: { type: String, enum: ['filter', 'allow'], default: 'filter' }, // filter: a teammate's business is filtered out of everyone else's imports
   reminders: { type: Schema.Types.Mixed }, // { enabled, firstTime, secondTime, timezone, weeklyTime }
 }, opts));
-export const Category = model('Category', new Schema({ department: dept, name: { type: String, required: true } }, opts));
+export const Category = model('Category', new Schema({ department: dept, name: { type: String, required: true }, whatsappChannel: { type: String, enum: ['whatsapp', 'whatsapp_business'], default: 'whatsapp' } }, opts));
 Category.schema.index({ department: 1, name: 1 }, { unique: true });
 
 // Atomic duplicate guard: one row per identifier (phone:, email:, domain:, social:). The unique index makes concurrent imports safe;
