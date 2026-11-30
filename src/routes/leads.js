@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { DEPARTMENTS, LEAD_STATUSES, SYSTEM_ONLY_STATUSES, STAGE_STAMP, NO_FOLLOWUP_STATUSES } from '../config.js';
-import { Lead, Business, User, FollowUp, OutreachEvent, ImportJob, ActivityLog } from '../models/index.js';
+import { Lead, Business, User, FollowUp, OutreachEvent, ImportJob, ActivityLog, Category } from '../models/index.js';
+import { categoryKey } from '../services/websiteFields.js';
 import { HttpError, wrap, requireAuth, requireOwner, leadScope, departmentFilter, hasDept } from '../middleware/auth.js';
 import { importRecords, verifyBusiness, evaluate } from '../services/importer.js';
 import { completeness } from '../services/scoring.js';
@@ -17,7 +18,7 @@ export const recordSchema = z.object({ name: z.string().trim().max(200).optional
   sourceUrl: z.string().max(1000).optional(), verification: z.enum(['verified', 'unverified', 'requires_review']).optional(), notes: z.array(z.string()).optional(), action: z.enum(['skip', 'update', 'associate', 'import_new', 'override']).optional() });
 const importBody = z.object({ department: z.enum(DEPARTMENTS), source: z.enum(['google_search', 'chrome_extension', 'csv_import', 'google_maps', 'manual']), method: z.string().optional(), query: z.string().max(300).optional(), state: z.string().max(100).optional(), city: z.string().max(100).optional(), sourceUrl: z.string().max(1000).optional(), records: z.array(recordSchema).min(1).max(500) });
 
-export const shape = (l) => { const b = l.business || {}; return { id: l._id, department: l.department, status: l.status, source: l.source, sourceUrl: l.sourceUrl, verification: l.verification, completeness: l.completeness, completenessBand: l.completenessBand, assignedTo: l.assignedTo?.name ? { id: l.assignedTo._id, name: l.assignedTo.name } : l.assignedTo,
+export const shape = (l) => { const b = l.business || {}; return { id: l._id, sentState: l.sentState || (l.contactedAt ? 'sent' : null), sentStateAt: l.sentStateAt, department: l.department, status: l.status, source: l.source, sourceUrl: l.sourceUrl, verification: l.verification, completeness: l.completeness, completenessBand: l.completenessBand, assignedTo: l.assignedTo?.name ? { id: l.assignedTo._id, name: l.assignedTo.name } : l.assignedTo,
   campaign: l.campaign, contactPerson: l.contactPerson, whatsappNumber: l.whatsappNumber, whatsappVerified: l.whatsappVerified, archived: l.archived, followUpsPaused: l.followUpsPaused, discoveredAt: l.discoveredAt, lastContactedAt: l.lastContactedAt, nextFollowUpAt: l.nextFollowUpAt,
   business: { id: b._id, name: b.name, category: b.category, city: b.city, state: b.state, country: b.country, address: b.address, phones: b.phones, emails: b.emails, website: b.website, instagram: b.instagram, facebook: b.facebook, linkedin: b.linkedin, websiteStatus: b.websiteStatus, websiteReason: b.websiteReason, websiteCheckedAt: b.websiteCheckedAt },
   contactReady: !!b.phones?.length }; };
@@ -32,7 +33,9 @@ r.get('/', wrap(async (req, res) => {
   if (Object.keys(bf).length) f.business = { $in: (await Business.find(bf).select('_id').limit(5000)).map((b) => b._id) };
   const sortKey = ['discoveredAt', 'lastContactedAt', 'nextFollowUpAt', 'completeness', 'status'].includes(q.sort.replace('-', '')) ? q.sort : '-discoveredAt';
   const [items, total] = await Promise.all([Lead.find(f).sort(sortKey).skip((q.page - 1) * q.limit).limit(q.limit).populate('business').populate('assignedTo', 'name'), Lead.countDocuments(f)]);
-  res.json({ items: items.map(shape), total, page: q.page, pages: Math.ceil(total / q.limit) });
+  const cats = await Category.find({ department: { $in: [...new Set(items.map((l) => l.department))] } }).select('department name whatsappChannel'); // each lead's category decides WhatsApp vs WhatsApp Business
+  const chan = new Map(cats.map((c) => [c.department + ':' + categoryKey(c.name), c.whatsappChannel || 'whatsapp']));
+  res.json({ items: items.map((l) => ({ ...shape(l), quickChannel: chan.get(l.department + ':' + categoryKey(l.business?.category)) || 'whatsapp' })), total, page: q.page, pages: Math.ceil(total / q.limit) });
 }));
 
 // Owner audit: businesses held by more than one person, and businesses sharing a phone number. Resolve = keep one lead, archive the rest.
