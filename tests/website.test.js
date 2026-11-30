@@ -103,3 +103,20 @@ test('a ZIP built by the browser helper is read correctly by the server', async 
   const z = readZip(Buffer.from(buildZip([{ path: 'site/index.html', bytes: enc.encode('<p>{{business_name}}</p>') }, { path: 'site/a.png', bytes: bin }])));
   assert.deepEqual(z.entries.map((e) => e.name), ['site/index.html', 'site/a.png']); assert.ok(Buffer.from(z.read(z.get('site/a.png'))).equals(Buffer.from(bin)));
 });
+
+import { resolveChannel, pickInitialTemplate } from '../src/services/quickOutreach.js';
+import { searchPlaces } from '../src/services/places.js';
+test('quick outreach: the category picks WhatsApp or WhatsApp Business, then the initial template', () => {
+  const cats = [{ department: 'ordarly', name: 'Restaurants', whatsappChannel: 'whatsapp_business' }, { department: 'ordarly', name: 'Bakeries', whatsappChannel: 'whatsapp' }, { department: 'keykonnec', name: 'Hotels', whatsappChannel: 'whatsapp_business' }];
+  assert.equal(resolveChannel(cats, 'ordarly', 'restaurant'), 'whatsapp_business'); assert.equal(resolveChannel(cats, 'ordarly', 'Bakeries'), 'whatsapp'); assert.equal(resolveChannel(cats, 'ordarly', 'Hotels'), 'whatsapp'); assert.equal(resolveChannel(cats, 'keykonnec', 'Hotels'), 'whatsapp_business'); assert.equal(resolveChannel(cats, 'ordarly', null), 'whatsapp'); assert.equal(resolveChannel([], 'ordarly', 'Restaurants'), 'whatsapp');
+  const T = (o) => ({ active: true, purpose: 'initial_outreach', department: 'ordarly', scope: 'global', category: 'General', name: 'x', ...o });
+  const tpls = [T({ name: 'general' }), T({ name: 'rest', category: 'Restaurants' }), T({ name: 'bake', category: 'Bakeries' }), T({ name: 'mine', category: 'Restaurants', scope: 'personal', owner: 'u1' }), T({ name: 'theirs', category: 'Restaurants', scope: 'personal', owner: 'u2' }), T({ name: 'off', category: 'Restaurants', active: false }), T({ name: 'followup', category: 'Restaurants', purpose: 'no_response_followup' }), T({ name: 'other', category: 'Restaurants', department: 'keykonnec' })];
+  assert.equal(pickInitialTemplate(tpls, { department: 'ordarly', category: 'Restaurants', userId: 'u1' }).template.name, 'mine'); assert.equal(pickInitialTemplate(tpls, { department: 'ordarly', category: 'Restaurant', userId: 'u3' }).template.name, 'rest');
+  assert.equal(pickInitialTemplate(tpls, { department: 'ordarly', category: 'Cafes', userId: 'u3' }).template.name, 'general'); assert.equal(pickInitialTemplate(tpls, { department: 'ordarly', category: 'Cafes', userId: 'u3' }).matched, false);
+  assert.equal(pickInitialTemplate(tpls.filter((t) => t.category !== 'General'), { department: 'ordarly', category: 'Cafes', userId: 'u3' }).matched, false); assert.equal(pickInitialTemplate([], { department: 'ordarly', category: 'x', userId: 'u' }), null);
+});
+test('Places search honours a page cap so the monthly limit is never exceeded', async () => {
+  let calls = 0; const fake = async () => { calls++; return { ok: true, json: async () => ({ places: Array.from({ length: 20 }, (_, i) => ({ id: `${calls}-${i}`, displayName: { text: 'B' } })), nextPageToken: 'more' }) }; };
+  const r = await searchPlaces({ apiKey: 'k', textQuery: 'q', maxResults: 60, fetchFn: fake, maxPages: 2 }); assert.equal(calls, 2); assert.equal(r.places.length, 40); assert.equal(r.requests, 2);
+  calls = 0; const full = await searchPlaces({ apiKey: 'k', textQuery: 'q', maxResults: 100, fetchFn: fake }); assert.equal(calls, 3, 'one search never makes more than 3 requests (60 results)'); assert.equal(full.places.length, 60);
+});
