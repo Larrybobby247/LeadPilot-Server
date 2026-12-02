@@ -51,10 +51,10 @@ export const _setClientFactory = (f) => { factory = f; cached = null; }; export 
 async function client() { if (factory) return (cached ||= await factory()); if (!config.geminiKey) throw new AiError(503, 'AI is not set up yet. The owner needs to add GEMINI_API_KEY on the server.', 'config');
   const { GoogleGenAI } = await import('@google/genai'); return (cached ||= new GoogleGenAI({ apiKey: config.geminiKey })); }
 export function setUsageRecorder(f) { usageHook = f; }
-async function call({ system, prompt, json }) {
+async function call({ system, prompt, json, maxTokens = 700, timeoutMs = 30000, temperature }) {
   const ai = await client();
   try {
-    const res = await Promise.race([ai.models.generateContent({ model: config.geminiModel, contents: prompt, config: { systemInstruction: system, temperature: json ? 0.3 : 0.7, maxOutputTokens: 700, ...(json && { responseMimeType: 'application/json' }) } }), new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { status: 504 })), 30000))]);
+    const res = await Promise.race([ai.models.generateContent({ model: config.geminiModel, contents: prompt, config: { systemInstruction: system, temperature: temperature ?? (json ? 0.3 : 0.7), maxOutputTokens: maxTokens, ...(json && { responseMimeType: 'application/json' }) } }), new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { status: 504 })), timeoutMs))]);
     const tokens = res.usageMetadata?.totalTokenCount || 0; await usageHook({ requests: 1, tokens, generated: json ? 0 : 1 });
     if (!res.text) throw new AiError(502, 'The AI returned an empty answer.', 'empty'); return { text: res.text, tokens };
   } catch (e) {
@@ -66,3 +66,6 @@ async function call({ system, prompt, json }) {
 export async function generateText(ctx, opts) { const { system, prompt } = buildGenerationPrompt(ctx, opts); const r = await call({ system, prompt }); return { text: r.text.trim().replace(/^["']|["']$/g, ''), tokens: r.tokens }; }
 export async function analyseMessage(ctx, message) { const { system, prompt } = buildAnalysisPrompt(ctx, message); const r = await call({ system, prompt, json: true }); const a = parseAnalysis(r.text);
   const g = guardReply(a.reply, !!ctx.product?.pricing); return { ...a, reply: g.reply, replyFlagged: g.flagged, recommendedStatus: intentToStatus(a.intent, a.confidence), tokens: r.tokens }; }
+// Longer structured generation (used by the Social Media Assistant). Same client, error handling and usage counters as every other AI call.
+export async function generateStructured({ system, prompt, maxTokens = 4096, timeoutMs = 60000, temperature = 0.8 }) { const r = await call({ system, prompt, json: true, maxTokens, timeoutMs, temperature }); return { text: r.text, tokens: r.tokens }; }
+export const aiClient = client; export const recordAiUsage = (u) => usageHook(u);
