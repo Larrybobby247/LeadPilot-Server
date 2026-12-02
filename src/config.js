@@ -16,6 +16,8 @@ export const config = {
   setupToken: process.env.SETUP_TOKEN || '', // one-time owner creation; remove after use
   reminderEmail: process.env.REMINDER_EMAIL || '',
   resendKey: process.env.RESEND_API_KEY || '', emailFrom: process.env.EMAIL_FROM || 'LeadPilot <no-reply@example.com>',
+  // Social Media Assistant (admin only). Text uses the existing Gemini key. Images use a Gemini image model; video has no provider yet (scripts and storyboards only).
+  social: { imageEnabled: process.env.SOCIAL_IMAGE_ENABLED !== 'false', imageModel: process.env.SOCIAL_IMAGE_MODEL || 'gemini-2.5-flash-image', uploadMaxBytes: +(process.env.SOCIAL_UPLOAD_MAX_MB || 8) * 1048576, videoProvider: process.env.SOCIAL_VIDEO_PROVIDER || '', videoApiKey: process.env.SOCIAL_VIDEO_API_KEY || '' },
 };
 if (prod && (config.accessSecret.length < 32 || config.refreshSecret.length < 32)) throw new Error('JWT secrets must be >= 32 chars');
 export const DEPARTMENTS = ['ordarly', 'keykonnec', 'website'];
