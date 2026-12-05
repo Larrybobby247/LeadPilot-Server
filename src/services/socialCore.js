@@ -52,19 +52,14 @@ export function effectiveBrand(key, profile, product = {}) { // profile = saved 
   return { key, name: pick('name'), industry: pick('industry'), audience: pick('audience'), objective: pick('objective'), messaging: pick('messaging'), tone: pick('tone'), sellingPoints: pick('sellingPoints'),
     productInfo: p.productInfo || product.description || d.productInfo, pricing: p.pricing || product.pricing || d.pricing, websiteUrl: p.websiteUrl || '', cta: pick('cta'), colors: { ...d.colors, ...(p.colors || {}) }, socials: p.socials || {}, hasLogo: !!p.logo?.fileId };
 }
-export const brandFacts = (b) => { const c = stripWhatsApp; const l = (a) => (a || []).map(c).filter(Boolean).join('; '); return [`Brand: ${b.name}`, `Industry: ${c(b.industry)}`, `Target audience: ${c(b.audience)}`, `Main objective: ${c(b.objective)}`, `Brand messaging: ${l(b.messaging)}`, `Brand tone: ${c(b.tone)}`,
-  `Product / service information: ${c(b.productInfo) || 'NOT PROVIDED'}`, `Key selling points: ${l(b.sellingPoints) || 'NOT PROVIDED'}`, `Pricing: ${c(b.pricing) || 'NOT PROVIDED (never state or hint at a price)'}`,
-  `Website: ${b.websiteUrl || 'NOT PROVIDED'}`, `Preferred call to action: ${c(b.cta)}`, `Brand colours: primary ${b.colors.primary}, secondary ${b.colors.secondary}, accent ${b.colors.accent}`,
-  `Social accounts: ${Object.entries(b.socials || {}).filter(([k, v]) => v && PLATFORMS.includes(k)).map(([k, v]) => `${k} ${v}`).join('; ') || 'NOT PROVIDED'}`].join('\n'); };
+export const brandFacts = (b) => [`Brand: ${b.name}`, `Industry: ${b.industry}`, `Target audience: ${b.audience}`, `Main objective: ${b.objective}`, `Brand messaging: ${(b.messaging || []).join('; ')}`, `Brand tone: ${b.tone}`,
+  `Product / service information: ${b.productInfo || 'NOT PROVIDED'}`, `Key selling points: ${(b.sellingPoints || []).join('; ') || 'NOT PROVIDED'}`, `Pricing: ${b.pricing || 'NOT PROVIDED (never state or hint at a price)'}`,
+  `Website: ${b.websiteUrl || 'NOT PROVIDED'}`, `Preferred call to action: ${b.cta}`, `Brand colours: primary ${b.colors.primary}, secondary ${b.colors.secondary}, accent ${b.colors.accent}`,
+  `Social accounts: ${Object.entries(b.socials || {}).filter(([k, v]) => v && PLATFORMS.includes(k)).map(([k, v]) => `${k} ${v}`).join('; ') || 'NOT PROVIDED'}`].join('\n');
 
 // ---- Safety checks on AI output ----
 const OTHER = { ordarly: /ordarly/i, keykonnec: /key\s?konnec/i, website: /larry\s+web(\s+solutions)?/i };
 export const mentionsOtherBrand = (text, brandKey) => Object.entries(OTHER).filter(([k, re]) => k !== brandKey && re.test(String(text || ''))).map(([k]) => BRAND_NAMES[k]);
-// Removes every sentence that mentions WhatsApp. Used on everything sent to the AI and on everything it returns, so WhatsApp can neither be suggested nor cause a failure.
-export const stripWhatsApp = (t) => String(t ?? '').split(/(?<=[.!?])\s+|\n/).filter((x) => !/whats\s?app/i.test(x)).join(' ').replace(/\s{2,}/g, ' ').trim();
-export function scrubDeep(v) { // same, for any nested JSON value; empty strings left behind are dropped from lists
-  if (typeof v === 'string') return stripWhatsApp(v); if (Array.isArray(v)) return v.map(scrubDeep).filter((x) => x !== ''); if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubDeep(x)])); return v;
-}
 export const mentionsWhatsApp = (text) => /whats\s?app/i.test(String(text || ''));
 const CLAIMS = [/\d+(?:\.\d+)?\s?%/g, /(?:₦|\bngn\b|\$|€|£)\s?\d[\d,.]*\s?(?:[kmb]\b)?/gi, /\b\d[\d,]*\+?\s+(?:active\s+)?(?:restaurants|hotels|shortlets|customers|clients|businesses|users|orders|bookings|websites)\b/gi, /\b(?:testimonial|case study from)\b/gi];
 // Numbers and customer claims that appear neither in the brand profile nor in LeadPilot's own outreach figures. Flagged for the admin, never silently accepted.
