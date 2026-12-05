@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isAdmin, focusFor, weekDates, effectiveBrand, brandFacts, DEFAULT_BRANDS, PLATFORMS, CATEGORIES, mentionsOtherBrand, mentionsWhatsApp, findUnverifiedClaims, cleanHashtags, sanitizeContent, choosePlatforms, platformFits, dimensionsFor, statusPatch, isDateKey, POST_STATUSES } from '../src/services/socialCore.js';
+import { stripWhatsApp, scrubDeep, isAdmin, focusFor, weekDates, effectiveBrand, brandFacts, DEFAULT_BRANDS, PLATFORMS, CATEGORIES, mentionsOtherBrand, mentionsWhatsApp, findUnverifiedClaims, cleanHashtags, sanitizeContent, choosePlatforms, platformFits, dimensionsFor, statusPatch, isDateKey, POST_STATUSES } from '../src/services/socialCore.js';
 import { buildOutlinePrompt, buildSpecPrompt, parseOutline, parseSpec, parseCaption, parseJson, outreachBlock } from '../src/services/socialPrompts.js';
 import { sniffImage, capabilities, videoStatus } from '../src/services/socialMedia.js';
 import { AiError } from '../src/services/ai.js';
@@ -43,7 +43,7 @@ test('prompts contain one brand only', () => {
 });
 test('prompts never offer WhatsApp as a platform and require the four allowed ones', () => {
   assert.deepEqual(PLATFORMS, ['instagram', 'facebook', 'linkedin', 'tiktok']); const p = buildOutlinePrompt({ brand: brand('ordarly'), date: '2026-12-02', count: 3 });
-  assert.match(p.prompt, /ENABLED PLATFORMS: instagram, facebook, linkedin, tiktok/); assert.match(p.system, /Never mention or recommend WhatsApp/);
+  assert.match(p.prompt, /ENABLED PLATFORMS: instagram, facebook, linkedin, tiktok/); assert.doesNotMatch(p.system + p.prompt, /whats\s?app/i); // the word is never put in front of the model
   assert.deepEqual(choosePlatforms('video', ['whatsapp', 'tiktok']), ['tiktok']); assert.deepEqual(choosePlatforms('image', ['whatsapp']), ['instagram', 'facebook', 'linkedin']);
 });
 test('outreach data is used only when there is enough of it, and is marked as data', () => {
@@ -83,10 +83,9 @@ test('image, carousel and text specs', () => {
 });
 test('cross-brand, WhatsApp and invented figures are caught', () => {
   assert.throws(() => parseSpec(videoSpec({ closingMessage: 'Also try KeyKonnec!' }), { format: 'video', platforms: ['instagram'], brand: brand('ordarly') }), /another brand/);
-  assert.throws(() => parseSpec(videoSpec({ cta: 'Message us on WhatsApp' }), { format: 'video', platforms: ['instagram'], brand: brand('ordarly') }), /WhatsApp/);
   const r = parseSpec(videoSpec({ closingMessage: 'Join 500 restaurants and save 40% today' }), { format: 'video', platforms: ['instagram'], brand: brand('ordarly') }); assert.ok(r.warnings[0].includes('40%') && r.warnings[0].includes('500 restaurants'));
   assert.deepEqual(findUnverifiedClaims('Contacted 30 hotels this week', 'Businesses contacted: 30 hotels'), []); assert.deepEqual(findUnverifiedClaims('Contacted 30 hotels', ''), ['30 hotels']); assert.deepEqual(findUnverifiedClaims('We have a customer testimonial', ''), ['testimonial']);
-  assert.deepEqual(mentionsOtherBrand('Try Larry Web Solutions', 'ordarly'), ['Larry Web Solutions']); assert.equal(mentionsWhatsApp('WhatsApp Status'), true); assert.equal(mentionsWhatsApp('Instagram'), false);
+  assert.deepEqual(mentionsOtherBrand('Try Larry Web Solutions', 'ordarly'), ['Larry Web Solutions']); 
 });
 test('captions and content sanitising', () => {
   assert.equal(parseCaption({ caption: '' }), null); assert.deepEqual(cleanHashtags('#a, b  #a'), ['a', 'b']); assert.equal(cleanHashtags(Array(40).fill('x').map((x, i) => x + i)).length, 15);
@@ -102,4 +101,23 @@ test('status changes are manual, reversible and never automatic', () => {
 test('media: real file types only, honest capabilities', () => {
   assert.equal(sniffImage(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0, 0, 0, 0])).mime, 'image/png'); assert.equal(sniffImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')), null); assert.equal(sniffImage(Buffer.from('GIF89a......')), null);
   const v = videoStatus(); assert.equal(v.available, false); assert.match(v.reason, /No video-generation service/); const c = capabilities(); assert.equal(c.video.available, false); assert.ok('text' in c && 'image' in c);
+});
+
+test('WhatsApp never reaches the model and never makes generation fail', () => {
+  assert.equal(stripWhatsApp('Order fast. Chat with us on WhatsApp! Pay online.'), 'Order fast. Pay online.'); assert.equal(stripWhatsApp('Message via whats app'), ''); assert.equal(stripWhatsApp('Online ordering'), 'Online ordering');
+  assert.deepEqual(scrubDeep({ a: ['x', 'WhatsApp', 'Reach us on WhatsApp.'], b: { c: 'Fine. See our WhatsApp status.' } }), { a: ['x'], b: { c: 'Fine.' } });
+  // profile text that mentions it is cleaned before it is sent
+  const b = { ...effectiveBrand('ordarly', { productInfo: 'Ordarly takes online orders. Customers also reorder via WhatsApp.', sellingPoints: ['WhatsApp ordering', 'Menu browsing'], socials: { instagram: '@o' } }, {}) };
+  const facts = brandFacts(b); assert.doesNotMatch(facts, /whats\s?app/i); assert.match(facts, /Menu browsing/);
+  const o = buildOutlinePrompt({ brand: b, date: '2026-12-02', count: 2, outreach: { sufficient: true, days: 7, contacted: 9, responded: 1, interested: 0, demoRequests: 0, converted: 0, followUpsCompleted: 0, themes: ['Asked to continue on WhatsApp', 'Wants to see the dashboard'] }, adminIdea: 'Post about WhatsApp ordering. And dashboards.' });
+  assert.doesNotMatch(o.system + o.prompt, /whats\s?app/i); assert.match(o.prompt, /Wants to see the dashboard/);
+  // output: a stray mention is removed, the brief still succeeds, and the admin is told
+  const r = parseSpec(videoSpec({ closingMessage: 'Smarter orders. Chat on WhatsApp.', cta: 'Discover Ordarly' }), { format: 'video', platforms: ['instagram', 'tiktok'], brand: brand('ordarly') });
+  assert.equal(r.content.closingMessage, 'Smarter orders.'); assert.ok(r.warnings.some((w) => /removed automatically/.test(w)));
+  const hashed = JSON.parse(videoSpec()); hashed.captions.instagram.hashtags = ['WhatsApp', 'Ordarly']; const r2 = parseSpec(JSON.stringify(hashed), { format: 'video', platforms: ['instagram'], brand: brand('ordarly') }); assert.deepEqual(r2.captions.instagram.hashtags, ['Ordarly']);
+  assert.equal(parseCaption({ caption: 'Order now. Or on WhatsApp.', hashtags: ['whatsapp', 'food'] }).caption, 'Order now.');
+  // an outline idea built around it is skipped; the others survive
+  const two = JSON.stringify({ posts: [{ topic: 'Take orders on WhatsApp', format: 'image', category: 'educational' }, { topic: 'Why a menu site helps', format: 'image', category: 'educational' }] }); assert.deepEqual(parseOutline(two).map((x) => x.topic), ['Why a menu site helps']);
+  // the generation guidance ties ideas to the brand description
+  assert.match(buildSpecPrompt({ brand: b, outline: { topic: 't', format: 'text', platforms: ['linkedin'], category: 'educational', rationale: 'r', basis: 'brand' } }).system, /strictly from what the BRAND PROFILE describes/);
 });
